@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from bookkeeping.views.expense_list import ExpenseListView
 from bookkeeping.views.statistics import StatisticsView
 from bookkeeping.views.add_expense import RecordDialog
+from bookkeeping.views.category_manager import CategoryManagerDialog
 
 # ── 主题样式表 ──
 
@@ -317,6 +318,28 @@ class MainWindow(QMainWindow):
         top_bar.addWidget(title)
         top_bar.addStretch()
         top_bar.addWidget(self.dark_btn)
+        top_bar.addSpacing(4)
+
+        self.cat_btn = QPushButton("📂 分类管理")
+        self.cat_btn.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #9b59b6;
+                color: white;
+                padding: 10px 16px;
+                border: none;
+                border-radius: 8px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #8e44ad;
+            }
+            """
+        )
+        self.cat_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cat_btn.clicked.connect(self._on_manage_categories)
+        top_bar.addWidget(self.cat_btn)
+
         top_bar.addSpacing(8)
         top_bar.addWidget(self.add_btn)
 
@@ -345,6 +368,15 @@ class MainWindow(QMainWindow):
             self.status_bar.showMessage(f"已添加记录（ID: {dialog.result_id}）", 5000)
             self._refresh_views()
 
+    def _on_manage_categories(self) -> None:
+        """打开分类管理对话框，关闭后刷新。"""
+        dialog = CategoryManagerDialog(self)
+        if dialog.exec():
+            self._refresh_views()
+        else:
+            # 也可能有修改（用户点了关闭，但可能已保存了修改）
+            self._refresh_views()
+
     def _toggle_dark_mode(self) -> None:
         self._dark_mode = not self._dark_mode
         self.dark_btn.setText("☀️ 浅色" if self._dark_mode else "🌙 深色")
@@ -360,5 +392,6 @@ class MainWindow(QMainWindow):
             app.setStyleSheet(LIGHT_STYLE)
 
     def _refresh_views(self) -> None:
+        self.expense_list_view.refresh_category_combo()
         self.expense_list_view._load_data()
         self.statistics_view._load_data()

@@ -18,6 +18,8 @@ class Category:
     name: str = ""
     parent_id: int | None = None
     icon: str = ""
+    record_type: str = ""
+    is_preset: bool = True
 
 
 @dataclass
@@ -42,30 +44,23 @@ class Record:
 def get_all_categories() -> list[Category]:
     """获取所有分类。"""
     conn = get_connection()
-    rows = conn.execute("SELECT id, name, parent_id, icon FROM categories ORDER BY id").fetchall()
+    rows = conn.execute(
+        "SELECT id, name, parent_id, icon, record_type, is_preset FROM categories ORDER BY id"
+    ).fetchall()
     return [_row_to_category(row) for row in rows]
 
 
 def get_parent_categories(record_type: str | None = None) -> list[Category]:
-    """获取一级大类，可选按类型筛选。"""
+    """获取一级大类，可选按类型筛选（支持预置和自建分类）。"""
     conn = get_connection()
-    if record_type == "income":
-        income_names = ("工资收入", "投资收益", "兼职外快", "红包收入", "其他收入")
-        placeholders = ",".join("?" for _ in income_names)
+    if record_type:
         rows = conn.execute(
-            f"SELECT id, name, parent_id, icon FROM categories WHERE name IN ({placeholders}) AND parent_id IS NULL ORDER BY id",
-            income_names,
-        ).fetchall()
-    elif record_type == "expense":
-        expense_names = ("餐饮美食", "交通出行", "购物消费", "住房物业", "休闲娱乐", "医疗保健", "学习教育", "人情社交", "通讯网络", "其他支出")
-        placeholders = ",".join("?" for _ in expense_names)
-        rows = conn.execute(
-            f"SELECT id, name, parent_id, icon FROM categories WHERE name IN ({placeholders}) AND parent_id IS NULL ORDER BY id",
-            expense_names,
+            "SELECT id, name, parent_id, icon, record_type, is_preset FROM categories WHERE parent_id IS NULL AND record_type = ? ORDER BY id",
+            (record_type,),
         ).fetchall()
     else:
         rows = conn.execute(
-            "SELECT id, name, parent_id, icon FROM categories WHERE parent_id IS NULL ORDER BY id"
+            "SELECT id, name, parent_id, icon, record_type, is_preset FROM categories WHERE parent_id IS NULL ORDER BY id"
         ).fetchall()
     return [_row_to_category(row) for row in rows]
 
@@ -74,7 +69,7 @@ def get_sub_categories(parent_id: int) -> list[Category]:
     """获取指定大类下的二级小类。"""
     conn = get_connection()
     rows = conn.execute(
-        "SELECT id, name, parent_id, icon FROM categories WHERE parent_id = ? ORDER BY id",
+        "SELECT id, name, parent_id, icon, record_type, is_preset FROM categories WHERE parent_id = ? ORDER BY id",
         (parent_id,),
     ).fetchall()
     return [_row_to_category(row) for row in rows]
@@ -84,9 +79,77 @@ def get_category(category_id: int) -> Category | None:
     """获取单个分类。"""
     conn = get_connection()
     row = conn.execute(
-        "SELECT id, name, parent_id, icon FROM categories WHERE id = ?", (category_id,)
+        "SELECT id, name, parent_id, icon, record_type, is_preset FROM categories WHERE id = ?",
+        (category_id,),
     ).fetchone()
     return _row_to_category(row) if row else None
+
+
+# ── 分类增删改 ──
+
+
+def add_category(
+    name: str,
+    record_type: str = "",
+    parent_id: int | None = None,
+    icon: str = "",
+) -> int:
+    """添加自建分类，返回新分类 ID。"""
+    conn = get_connection()
+    cursor = conn.execute(
+        "INSERT INTO categories (name, parent_id, icon, record_type, is_preset) VALUES (?, ?, ?, ?, 0)",
+        (name, parent_id, icon, record_type),
+    )
+    conn.commit()
+    return cursor.lastrowid  # type: ignore[return-value]
+
+
+def update_category(category_id: int, name: str, icon: str = "") -> bool:
+    """修改自建分类的名称和图标（预置分类拒绝修改）。"""
+    conn = get_connection()
+    cat = get_category(category_id)
+    if cat is None or cat.is_preset:
+        return False
+    conn.execute(
+        "UPDATE categories SET name = ?, icon = ? WHERE id = ?",
+        (name, icon, category_id),
+    )
+    conn.commit()
+    return True
+
+
+def delete_category(category_id: int) -> tuple[bool, str]:
+    """删除自建分类。如果已被记录使用则拒绝删除。
+
+    返回 (成功?, 消息)。
+    """
+    conn = get_connection()
+    cat = get_category(category_id)
+    if cat is None or cat.is_preset:
+        return False, "预置分类不可删除"
+
+    # 统计使用该分类的记录数（含子分类）
+    usage = get_category_usage_count(category_id)
+    if usage > 0:
+        return False, f"该分类下已有 {usage} 条记账记录，无法删除"
+
+    # 如果有子分类，一并删除（子分类也被检查过使用情况）
+    conn.execute("DELETE FROM categories WHERE parent_id = ?", (category_id,))
+    conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+    conn.commit()
+    return True, "已删除"
+
+
+def get_category_usage_count(category_id: int) -> int:
+    """统计使用该分类的记录数（含其子分类）。"""
+    conn = get_connection()
+    row = conn.execute(
+        """SELECT COUNT(*) AS cnt FROM expenses
+           WHERE category_id = ?
+           OR category_id IN (SELECT id FROM categories WHERE parent_id = ?)""",
+        (category_id, category_id),
+    ).fetchone()
+    return row["cnt"]
 
 
 # ── 记录增删改 ──
@@ -321,7 +384,14 @@ def get_all_records_for_export(
 
 
 def _row_to_category(row: sqlite3.Row) -> Category:
-    return Category(id=row["id"], name=row["name"], parent_id=row["parent_id"], icon=row["icon"])
+    return Category(
+        id=row["id"],
+        name=row["name"],
+        parent_id=row["parent_id"],
+        icon=row["icon"],
+        record_type=row["record_type"],
+        is_preset=bool(row["is_preset"]),
+    )
 
 
 def _row_to_record(row: sqlite3.Row) -> Record:

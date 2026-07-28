@@ -45,7 +45,9 @@ def _create_tables(conn: sqlite3.Connection) -> None:
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             name        TEXT    NOT NULL,
             parent_id   INTEGER REFERENCES categories(id),
-            icon        TEXT    DEFAULT ''
+            icon        TEXT    DEFAULT '',
+            record_type TEXT    DEFAULT '',
+            is_preset   INTEGER DEFAULT 1
         );
 
         CREATE TABLE IF NOT EXISTS expenses (
@@ -65,11 +67,23 @@ def _create_tables(conn: sqlite3.Connection) -> None:
 
 def _migrate(conn: sqlite3.Connection) -> None:
     """数据库迁移：追加新字段和收入分类。"""
+    # === expenses 表迁移 ===
     cols = [row["name"] for row in conn.execute("PRAGMA table_info(expenses)")]
     if "record_type" not in cols:
         conn.execute(
             "ALTER TABLE expenses ADD COLUMN record_type TEXT NOT NULL DEFAULT 'expense'"
         )
+
+    # === categories 表迁移 ===
+    cat_cols = [row["name"] for row in conn.execute("PRAGMA table_info(categories)")]
+
+    if "record_type" not in cat_cols:
+        conn.execute("ALTER TABLE categories ADD COLUMN record_type TEXT DEFAULT ''")
+        # 为已有的一级分类回填 record_type
+        _backfill_category_record_type(conn)
+
+    if "is_preset" not in cat_cols:
+        conn.execute("ALTER TABLE categories ADD COLUMN is_preset INTEGER DEFAULT 1")
 
     # 迁移：添加收入分类（只在已有分类数据的数据库执行）
     total_cats = conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
@@ -79,6 +93,24 @@ def _migrate(conn: sqlite3.Connection) -> None:
         ).fetchone()[0]
         if income_exists == 0:
             _seed_income_categories(conn)
+
+
+def _backfill_category_record_type(conn: sqlite3.Connection) -> None:
+    """为迁移前的已有分类回填 record_type。"""
+    expense_names = ("餐饮美食", "交通出行", "购物消费", "住房物业",
+                     "休闲娱乐", "医疗保健", "学习教育", "人情社交",
+                     "通讯网络", "其他支出")
+    placeholders = ",".join("?" for _ in expense_names)
+    conn.execute(
+        f"UPDATE categories SET record_type='expense' WHERE parent_id IS NULL AND name IN ({placeholders})",
+        expense_names,
+    )
+    income_names = ("工资收入", "投资收益", "兼职外快", "红包收入", "其他收入")
+    placeholders = ",".join("?" for _ in income_names)
+    conn.execute(
+        f"UPDATE categories SET record_type='income' WHERE parent_id IS NULL AND name IN ({placeholders})",
+        income_names,
+    )
 
 
 def _seed_categories(conn: sqlite3.Connection) -> None:
@@ -101,8 +133,8 @@ def _seed_categories(conn: sqlite3.Connection) -> None:
         ("其他支出", None, "📦", "expense"),
     ]
     conn.executemany(
-        "INSERT INTO categories (name, parent_id, icon) VALUES (?, ?, ?)",
-        [(n, p, i) for n, p, i, _ in expense_parents],
+        "INSERT INTO categories (name, parent_id, icon, record_type, is_preset) VALUES (?, ?, ?, ?, ?)",
+        [(n, p, i, 'expense', 1) for n, p, i, _ in expense_parents],
     )
 
     # ---- 收入分类 ----
@@ -114,8 +146,8 @@ def _seed_categories(conn: sqlite3.Connection) -> None:
         ("其他收入", None, "💵", "income"),
     ]
     conn.executemany(
-        "INSERT INTO categories (name, parent_id, icon) VALUES (?, ?, ?)",
-        [(n, p, i) for n, p, i, _ in income_parents],
+        "INSERT INTO categories (name, parent_id, icon, record_type, is_preset) VALUES (?, ?, ?, ?, ?)",
+        [(n, p, i, 'income', 1) for n, p, i, _ in income_parents],
     )
 
     # 获取所有一级分类 ID
@@ -197,8 +229,8 @@ def _seed_categories(conn: sqlite3.Connection) -> None:
     ]
 
     conn.executemany(
-        "INSERT INTO categories (name, parent_id, icon) VALUES (?, ?, ?)",
-        [(n, pid, "") for n, pid in sub_categories],
+        "INSERT INTO categories (name, parent_id, icon, record_type, is_preset) VALUES (?, ?, ?, ?, ?)",
+        [(n, pid, "", '', 1) for n, pid in sub_categories],
     )
 
 
@@ -212,11 +244,14 @@ def _seed_income_categories(conn: sqlite3.Connection) -> None:
         ("其他收入", None, "💵"),
     ]
     conn.executemany(
-        "INSERT INTO categories (name, parent_id, icon) VALUES (?, ?, ?)",
-        income_parents,
+        "INSERT INTO categories (name, parent_id, icon, record_type, is_preset) VALUES (?, ?, ?, ?, ?)",
+        [(n, p, i, 'income', 1) for n, p, i in income_parents],
     )
 
-    rows = conn.execute("SELECT id, name FROM categories WHERE parent_id IS NULL AND name IN ('工资收入','投资收益','兼职外快','红包收入','其他收入')").fetchall()
+    rows = conn.execute(
+        "SELECT id, name FROM categories WHERE parent_id IS NULL AND name IN "
+        "('工资收入','投资收益','兼职外快','红包收入','其他收入')"
+    ).fetchall()
     id_map = {row["name"]: row["id"] for row in rows}
 
     income_subs: list[tuple[str, int]] = [
@@ -236,6 +271,6 @@ def _seed_income_categories(conn: sqlite3.Connection) -> None:
         ("其他", id_map["其他收入"]),
     ]
     conn.executemany(
-        "INSERT INTO categories (name, parent_id, icon) VALUES (?, ?, ?)",
-        [(n, pid, "") for n, pid in income_subs],
+        "INSERT INTO categories (name, parent_id, icon, record_type, is_preset) VALUES (?, ?, ?, ?, ?)",
+        [(n, pid, "", '', 1) for n, pid in income_subs],
     )

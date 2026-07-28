@@ -131,6 +131,22 @@ class ExpenseListView(QWidget):
         self.table.verticalHeader().setVisible(False)
         layout.addWidget(self.table)
 
+    def refresh_category_combo(self) -> None:
+        """在分类管理后刷新筛选栏的分类下拉。"""
+        current = self.category_combo.currentData()
+        self.category_combo.blockSignals(True)
+        self.category_combo.clear()
+        self.category_combo.addItem("全部", None)
+        for cat in get_parent_categories():
+            label = f"{cat.icon} {cat.name}" if cat.icon else cat.name
+            self.category_combo.addItem(label, cat.id)
+        # 尝试恢复选中
+        for i in range(self.category_combo.count()):
+            if self.category_combo.itemData(i) == current:
+                self.category_combo.setCurrentIndex(i)
+                break
+        self.category_combo.blockSignals(False)
+
     def _load_data(self) -> None:
         year = self.year_combo.currentData()
         month = self.month_combo.currentData()
