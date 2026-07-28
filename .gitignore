@@ -1,0 +1,15 @@
+# Virtual environment
+.venv/
+
+# Build output
+dist/
+build/
+*.spec
+*.egg-info/
+
+# Database
+*.db
+
+# Python cache
+__pycache__/
+*.py[cod]
