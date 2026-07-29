@@ -20,6 +20,7 @@ from bookkeeping.views.expense_list import ExpenseListView
 from bookkeeping.views.statistics import StatisticsView
 from bookkeeping.views.add_expense import RecordDialog
 from bookkeeping.views.category_manager import CategoryManagerDialog
+from bookkeeping.views.snake_game import SnakeGameDialog
 
 # ── 主题样式表 ──
 
@@ -340,6 +341,26 @@ class MainWindow(QMainWindow):
         self.cat_btn.clicked.connect(self._on_manage_categories)
         top_bar.addWidget(self.cat_btn)
 
+        self.snake_btn = QPushButton("🐍 贪吃蛇")
+        self.snake_btn.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #27ae60;
+                color: white;
+                padding: 10px 16px;
+                border: none;
+                border-radius: 8px;
+                font-weight: bold;
+            }
+            QPushButton:hover {
+                background-color: #219a52;
+            }
+            """
+        )
+        self.snake_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.snake_btn.clicked.connect(self._on_open_snake_game)
+        top_bar.addWidget(self.snake_btn)
+
         top_bar.addSpacing(8)
         top_bar.addWidget(self.add_btn)
 
@@ -376,6 +397,11 @@ class MainWindow(QMainWindow):
         else:
             # 也可能有修改（用户点了关闭，但可能已保存了修改）
             self._refresh_views()
+
+    def _on_open_snake_game(self) -> None:
+        """打开贪吃蛇小游戏（非模态对话框）。"""
+        dialog = SnakeGameDialog(self)
+        dialog.show()
 
     def _toggle_dark_mode(self) -> None:
         self._dark_mode = not self._dark_mode
