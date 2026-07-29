@@ -195,18 +195,23 @@ class _SnakeCanvas(QWidget):
             self.update()
             return
 
-        if self._game_over or self._paused:
-            return
+        # 方向控制（仅游戏进行中有效）
+        if not self._game_over and not self._paused:
+            if key == Qt.Key.Key_Up and self._direction != (0, 1):
+                self._next_direction = (0, -1)
+                return
+            if key == Qt.Key.Key_Down and self._direction != (0, -1):
+                self._next_direction = (0, 1)
+                return
+            if key == Qt.Key.Key_Left and self._direction != (1, 0):
+                self._next_direction = (-1, 0)
+                return
+            if key == Qt.Key.Key_Right and self._direction != (-1, 0):
+                self._next_direction = (1, 0)
+                return
 
-        # 方向（不能反向）
-        if key == Qt.Key.Key_Up and self._direction != (0, 1):
-            self._next_direction = (0, -1)
-        elif key == Qt.Key.Key_Down and self._direction != (0, -1):
-            self._next_direction = (0, 1)
-        elif key == Qt.Key.Key_Left and self._direction != (1, 0):
-            self._next_direction = (-1, 0)
-        elif key == Qt.Key.Key_Right and self._direction != (-1, 0):
-            self._next_direction = (1, 0)
+        # 未处理的按键（Esc 等）传递给父级处理
+        super().keyPressEvent(event)
 
     def sizeHint(self) -> Qt.QSize:  # type: ignore[override]
         return self.minimumSize()
@@ -260,6 +265,13 @@ class SnakeGameDialog(QDialog):
     def closeEvent(self, event) -> None:  # noqa: N802
         self._canvas.stop()
         super().closeEvent(event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        """兜底：Esc 一键关闭。"""
+        if event.key() == Qt.Key.Key_Escape:
+            self.close()
+        else:
+            super().keyPressEvent(event)
 
     # ── 信号处理 ──
 
