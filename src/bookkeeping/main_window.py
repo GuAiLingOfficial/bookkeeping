@@ -257,6 +257,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle("黑马记账")
         self.setMinimumSize(1000, 700)
         self._dark_mode = False
+        self._snake_dialog: SnakeGameDialog | None = None
         self._setup_ui()
         self._apply_theme()
 
@@ -399,9 +400,13 @@ class MainWindow(QMainWindow):
             self._refresh_views()
 
     def _on_open_snake_game(self) -> None:
-        """打开贪吃蛇小游戏（非模态对话框）。"""
-        dialog = SnakeGameDialog(self)
-        dialog.show()
+        """打开贪吃蛇小游戏（非模态，单实例）。"""
+        if self._snake_dialog is not None and self._snake_dialog.isVisible():
+            self._snake_dialog.raise_()
+            self._snake_dialog.activateWindow()
+            return
+        self._snake_dialog = SnakeGameDialog(self)
+        self._snake_dialog.show()
 
     def _toggle_dark_mode(self) -> None:
         self._dark_mode = not self._dark_mode
